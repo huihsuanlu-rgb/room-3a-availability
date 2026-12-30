@@ -4,7 +4,8 @@
  * - 開啟時、回到頁面時、每 5 分鐘：重新讀取 snapshot.json。
  * - 每 15 秒：用目前時間重新判斷是否過期。
  * - 讀取失敗或驗證不通過：立即變成無法確認，不沿用先前內容。
- * - 讀到比看過的更舊的資料（快取或重排）：不採用。
+ * - 記住看過的最新快照，重開頁面後仍有效。若網路給了較舊的檔案（快取或重排），改用記住的那份；
+ *   它一樣受 45 分鐘限制。只存已公開的時間資料。
  */
 (function () {
   "use strict";
@@ -12,19 +13,36 @@
   const MIN = 60 * 1000;
   const RELOAD_EVERY = 5 * MIN;
   const TIMEOUT = 10 * 1000;
+  const KEY = "room-3a-latest";
   const COPY = {
-    missing: "讀取資料失敗",
-    invalid: "資料未通過檢查",
+    missing: "讀取失敗",
+    invalid: "資料異常",
     stale: "資料已過期",
-    gap: "沒有足夠資料判斷",
-    summary: "可能有預約"
+    gap: "資料不完整"
   };
 
   const contract = window.RoomContract;
   let payload = null;
-  let missing = "正在讀取資料";
-  let newestSeen = -Infinity;
+  let missing = "讀取中";
+  let latest = recall();
   let loadToken = 0;
+
+  // 未來時間的資料不可記住，否則之後的正常資料都會被當成較舊。
+  function usable(value) {
+    return contract.freshness(value.updatedAt, Date.now()) !== "UPDATED_IN_FUTURE";
+  }
+  function recall() {
+    try {
+      const result = contract.read(localStorage.getItem(KEY));
+      return result.ok && usable(result.value) ? result.value : null;
+    } catch (e) {
+      return null; // 瀏覽器不允許儲存時，只在這次開啟期間記住
+    }
+  }
+  function remember(value) {
+    latest = value;
+    try { localStorage.setItem(KEY, JSON.stringify(contract.serialize(value))); } catch (e) { /* 同上 */ }
+  }
 
   function render() {
     const view = window.Availability.evaluate(payload, Date.now());
@@ -38,10 +56,9 @@
       const response = await fetch(`snapshot.json?t=${Date.now()}`, {
         cache: "no-store", credentials: "omit", redirect: "error", signal: abort.signal
       });
-      if (!response.ok) return { text: null };
-      return { text: await response.text() };
+      return response.ok ? await response.text() : null;
     } catch (e) {
-      return { text: null };
+      return null;
     } finally {
       clearTimeout(timer);
     }
@@ -49,24 +66,17 @@
 
   async function load() {
     const token = ++loadToken;
-    const { text } = await read();
+    const text = await read();
     if (token !== loadToken) return;
 
-    if (text === null) {
+    const result = text === null ? null : contract.read(text);
+    if (!result || !result.ok) {
       payload = null;
-      missing = COPY.missing;
+      missing = result ? COPY.invalid : COPY.missing;
     } else {
-      const result = contract.read(text);
-      if (!result.ok) {
-        payload = null;
-        missing = COPY.invalid;
-      } else if (result.value.updatedAt >= newestSeen) {
-        // 未來時間的資料不可拉高門檻，否則之後的正常資料都會被當成較舊。
-        if (contract.freshness(result.value.updatedAt, Date.now()) !== "UPDATED_IN_FUTURE") newestSeen = result.value.updatedAt;
-        payload = contract.serialize(result.value);
-      } else if (payload === null) {
-        missing = "只讀到較舊的資料";
-      }
+      const older = latest && result.value.updatedAt < latest.updatedAt;
+      if (!older && usable(result.value)) remember(result.value);
+      payload = contract.serialize(older ? latest : result.value);
     }
     render();
   }

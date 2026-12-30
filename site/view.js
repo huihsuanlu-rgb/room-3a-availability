@@ -43,14 +43,16 @@
   };
 
   function heroCopy(v, copy) {
-    if (v.reason === "summary") return ["無法確認", copy.summary, "摘要推測，非精確時間，請至 Outlook 確認"];
-    if (v.state !== "busy") {
-      return ["無法確認", { ...UNKNOWN_COPY, ...copy }[v.reason], "請勿視為可使用，請至 Outlook 確認"];
+    if (v.state !== "busy" && v.state !== "free") {
+      return ["無法確認", { ...UNKNOWN_COPY, ...copy }[v.reason], "請以 Outlook 為準"];
     }
     const left = v.until === null ? "" : `還有約 ${duration(v.until - v.now)}`;
     const when = v.until === null ? "" : v.until < v.today.end ? time(v.until)
       : v.until === v.today.end ? "24:00" : `${date(v.until)} ${time(v.until)}`;
-    return ["會議進行中", when ? `明細至 ${when} 結束` : "結束時間無法確認", left];
+    if (v.state === "free") {
+      return v.until !== null && v.until < v.today.end ? ["目前空閒", `空閒至 ${when}`, left] : ["目前空閒", "今天沒有其他預約", ""];
+    }
+    return ["會議進行中", when ? `預計 ${when} 結束` : "結束時間無法確認", left];
   }
 
   function renderHero(v, copy) {
@@ -72,27 +74,31 @@
   }
 
   function slotKind(slot, now) {
-    if (slot.state === "possible") return ["possible", "可能有預約"];
-    if (slot.state !== "busy") return ["unknown", "無法確認"];
     if (slot.end <= now) return ["past", "已結束"];
     return slot.start <= now ? ["now", "進行中"] : ["upcoming", "已預約"];
   }
 
+  // 預約以外的時間：[文字, 是否空閒]。沒有剩餘時間時文字是空的。
+  function restText(slots) {
+    if (slots.some((s) => s.state === "free")) return ["其餘空閒", true];
+    return slots.some((s) => s.state === "unknown") ? ["其餘無法確認", false] : ["", true];
+  }
+
   function renderToday(v) {
     const { today } = v;
-    $("today-notice").hidden = today.known;
-    setText("today-notice", "目前無法確認今天的時段，這不代表會議室空閒。");
-
-    // 已過去的只保留預約；進行中的空檔從現在起算。
-    const rows = !today.known ? [] : today.slots.filter((s) => s.state === "busy" || s.end > v.now);
+    // 只列出預約；其他時間用一句話說明。
+    const rows = today.slots.filter((s) => s.state === "busy");
+    const upcoming = rows.some((s) => s.end > v.now);
+    const [text, ok] = restText(today.slots.filter((s) => s.end > v.now));
+    $("today-notice").hidden = !text;
+    $("today-notice").dataset.ok = ok;
+    setText("today-notice", !rows.length && !ok ? "目前無法確認" : !upcoming && text === "其餘空閒" ? "今天沒有其他預約" : text);
     $("today-list").replaceChildren(...rows.map((slot) => {
       const [kind, label] = slotKind(slot, v.now);
       const row = el("li");
       row.dataset.kind = kind;
-      const fromNow = slot.state === "unknown" && slot.start <= v.now;
-      const about = slot.state === "possible" ? "約 " : "";
       row.append(
-        el("span", "", `${about}${fromNow ? "現在" : time(slot.start)} – ${endTime(slot.end, today.end)}`),
+        el("span", "", `${time(slot.start)} – ${endTime(slot.end, today.end)}`),
         el("span", "pill", label)
       );
       return row;
@@ -118,21 +124,18 @@
   }
 
   function dayTexts(day) {
-    if (!day.known) return ["無法確認"];
-    const text = (s) => {
-      const range = s.start === day.start && s.end === day.end ? "整天" : `${time(s.start)}–${endTime(s.end, day.end)}`;
-      return s.state === "busy" ? `${range} 已預約` : `約 ${range} 可能有預約`;
-    };
-    const known = day.slots.filter((s) => s.state !== "unknown");
-    return [...known.map(text), ...(known.length < day.slots.length ? ["其餘無法確認"] : [])];
+    const busy = day.slots.filter((s) => s.state === "busy").map((s) => (
+      s.start === day.start && s.end === day.end ? "整天已預約" : `${time(s.start)}–${endTime(s.end, day.end)}`));
+    const [rest] = restText(day.slots);
+    if (!busy.length) return [day.slots.every((s) => s.state === "free") ? "空閒" : "無法確認"];
+    return rest ? [...busy, rest] : busy;
   }
 
   function renderWeek(v) {
     const none = v.days.every((d) => !d.known);
     $("week").hidden = none;
-    setText("week-notice", none
-      ? "目前無法確認未來七天的狀態，這不代表會議室空閒。"
-      : "只列出收到的預約，可能有遺漏。斜線部分無法確認是否空閒。");
+    $("week-notice").hidden = !none;
+    setText("week-notice", "目前無法確認");
 
     $("week-list").replaceChildren(...v.days.map((day) => {
       const row = el("li");

@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <p class="demo-band"><strong>候選測試版</strong><span>時段可能不完整請以 Outlook 為準</span></p>
+  <p class="demo-band"><strong>候選測試版／虛構資料</strong><span>不是會議室的真實狀態</span></p>
 
   <header class="brand">
     <span class="wordmark" role="img" aria-label="ALLRING"><span aria-hidden="true">ALLR<span class="star-i">I<svg viewBox="0 0 24 24"><path d="M12 1l3.3 7.2 7.7.9-5.700 5.300 1.500 7.700L12 18.300 5.200 22.100l1.500-7.700L1 9.100l7.700-.9z"/></svg></span>NG</span></span>
@@ -33,7 +33,7 @@
             <p id="hero-state" class="hero-state">確認中</p>
             <p id="hero-main" class="hero-main">尚未取得資料</p>
           </div>
-          <p id="hero-sub" class="hero-sub">取得資料前，請勿視為空閒</p>
+          <p id="hero-sub" class="hero-sub">請以 Outlook 為準</p>
         </div>
         <img id="mascot" src="images/xiaop-think.png" alt="" width="167" height="184">
       </section>
@@ -42,11 +42,8 @@
       <section class="update" aria-label="資料更新資訊">
         <dl>
           <div><dt id="updated-label">最後更新</dt><dd id="updated">—</dd></div>
-          <div><dt>設計更新間隔</dt><dd>約 30 分鐘</dd></div>
         </dl>
-        <p>非即時資訊。資料超過 45 分鐘就會顯示無法確認。</p>
-        <p>預約清單可能不完整。沒有紀錄的時段一律顯示無法確認，不代表空閒。</p>
-        <p>「可能有預約」來自 30 分鐘摘要，不是精確的會議時間，也尚未用實際資料核對。</p>
+        <p>約每 30 分鐘更新，非即時。預約以 Outlook 為準。</p>
       </section>
     </div>
 
@@ -59,12 +56,12 @@
 
       <section aria-labelledby="week-title">
         <h2 id="week-title">未來七天</h2>
-        <p id="week-notice" class="notice"></p>
+        <p id="week-notice" class="notice" hidden></p>
         <div id="week">
           <div class="week-key">
             <ul class="legend" aria-label="圖例">
-              <li data-state="busy">已預約（明細）</li>
-              <li data-state="possible">可能有預約（摘要）</li>
+              <li data-state="free">空閒</li>
+              <li data-state="busy">已預約</li>
               <li data-state="unknown">無法確認</li>
             </ul>
             <div class="axis" aria-hidden="true"><span>8</span><span>12</span><span>16</span><span>20 時</span></div>
@@ -74,9 +71,7 @@
       </section>
 
       <footer>
-        <p>預約請使用 Outlook，本頁僅供查看已知的預約時段。</p>
-        <p>只顯示時間，不顯示會議主旨或人名。</p>
-        <p><strong>候選測試版・時段可能不完整・非即時資訊</strong></p>
+        <p><strong>候選測試版・虛構資料・非即時資訊</strong></p>
       </footer>
     </div>
   </main>

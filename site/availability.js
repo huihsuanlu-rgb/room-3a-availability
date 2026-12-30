@@ -1,13 +1,11 @@
 /*
  * 忙閒判斷。輸入是未受信任的資料，一律先經過 RoomContract 驗證。
  *
- * 時間軸有三種結果：明細列出的預約是 busy、摘要推測的是 possible、其他一律 unknown。
- * 沒有任何輸入能讓這裡產生「空閒」。目前狀態只會是 busy 或 unknown：
- * 此刻落在 possible 時，狀態仍是 unknown，只把原因標為 summary。
- * 過期或失敗時不使用任何時段，全部是 unknown。
+ * 資料有效、未過期且在查詢範圍內時：列出的預約是 busy，其他時間是 free。
+ * 沒取得、驗證不通過、過期或超出範圍：一律 unknown。
+ * 這裡只看 Outlook 的預約，不代表房間裡有沒有人。
  *
- * reason：null | "missing"（沒取得）| "invalid"（驗證不通過）| "stale"（過期）| "gap"（此刻沒有明確狀態）
- *         | "summary"（此刻只有摘要標示可能有預約）
+ * reason：null | "missing"（沒取得）| "invalid"（驗證不通過）| "stale"（過期）| "gap"（超出查詢範圍）
  */
 (function (root) {
   "use strict";
@@ -16,8 +14,8 @@
   const DAY = 24 * 60 * MIN;
   const DAYS_SHOWN = 8;
 
-  // 產生涵蓋 [start, end) 的連續時間軸，沒有資料的部分補 unknown。
-  function timeline(slots, start, end) {
+  // 產生涵蓋 [start, end) 的連續時間軸。value 為 null 時全部是 unknown。
+  function timeline(value, start, end) {
     const out = [];
     const push = (state, from, to) => {
       const last = out[out.length - 1];
@@ -25,17 +23,18 @@
       if (last && last.state === state) last.end = to;
       else out.push({ state, start: from, end: to });
     };
-    let cursor = start;
-    for (const s of slots) {
-      const from = Math.max(s.start, start);
-      const to = Math.min(s.end, end);
-      if (to <= from) continue;
-      push("unknown", cursor, from);
-      push(s.status === "busy" || s.status === "possible" ? s.status : "unknown", from, to);
-      cursor = to;
+    if (!value) return [{ state: "unknown", start, end }];
+    const { range } = value;
+    push("unknown", Math.min(start, range.start), range.start);
+    let cursor = range.start;
+    for (const s of value.slots) {
+      push("free", cursor, s.start);
+      push("busy", s.start, s.end);
+      cursor = s.end;
     }
-    push("unknown", cursor, end);
-    return out;
+    push("free", cursor, range.end);
+    push("unknown", range.end, end);
+    return clip(out, start, end);
   }
 
   function clip(line, start, end) {
@@ -60,7 +59,7 @@
 
     const today = contract.dayStart(now);
     const lineEnd = today + DAYS_SHOWN * DAY;
-    const line = timeline(value && !reason ? value.slots : [], today, lineEnd);
+    const line = timeline(reason ? null : value, today, lineEnd);
 
     const makeDay = (start) => {
       const slots = clip(line, start, start + DAY);
@@ -71,7 +70,7 @@
     const index = line.findIndex((s) => s.start <= now && now < s.end);
     const current = line[index];
     const next = line[index + 1];
-    if (!reason && current.state !== "busy") reason = current.state === "possible" ? "summary" : "gap";
+    if (!reason && current.state === "unknown") reason = "gap";
 
     const updatedAt = value ? value.updatedAt : null;
     return {

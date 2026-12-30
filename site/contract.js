@@ -5,15 +5,11 @@
  *   {
  *     updatedAt: "2031-05-20T10:20:00+08:00",       送出查詢之前的時間
  *     range: { start, end },                        更新當天 00:00 起剛好 8 天
- *     slots: [{ status: "busy" | "possible", start, end }]
+ *     slots: [{ status: "busy", start, end }]       Outlook 的預約；沒有預約時是空陣列
  *   }
  *
- * busy      來自明細，時間是預約的起訖。
- * possible  來自 30 分鐘摘要、明細沒有解釋的格子。只代表可能有預約，不是精確時間。
- * 兩者合起來也不保證完整，資料內沒有、也不接受「清單完整」這種欄位。
- *
- * 來源明細尚未查核，所以這一版「不存在」空閒：
- * status 為 free 會讓整份失效，也沒有任何欄位能打開空閒。沒寫到的時間一律是無法確認。
+ * 範圍內沒有列出的時間就是空閒。因此上游只有在確定取得整份清單時才可以送出；
+ * 有任何疑問就不要送，頁面會在 45 分鐘後自己變成無法確認。
  */
 (function (root) {
   "use strict";
@@ -22,8 +18,6 @@
   const DAY = 24 * 60 * MIN;
   const TAIPEI = 8 * 60 * MIN;
   const LIMITS = { staleAfterMinutes: 45, clockSkewMinutes: 5, days: 8, maxSlots: 400, maxDepth: 20, snapshotChars: 100000 };
-  const CELL = 30 * MIN;
-  const STATUSES = ["busy", "possible"];
   const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+08:00$/;
 
   class ContractError extends Error {
@@ -67,21 +61,18 @@
 
     const items = payload.slots.map((slot) => {
       exactKeys(slot, ["status", "start", "end"]);
-      if (slot.status === "free") fail("FREE_NOT_ALLOWED");
-      if (!STATUSES.includes(slot.status)) fail("STATUS_INVALID");
-      const item = { status: slot.status, start: parseTime(slot.start), end: parseTime(slot.end) };
+      if (slot.status !== "busy") fail("STATUS_INVALID");
+      const item = { status: "busy", start: parseTime(slot.start), end: parseTime(slot.end) };
       if (item.end <= item.start) fail("SLOT_ORDER");
       if (item.start < start || item.end > end) fail("SLOT_OUTSIDE_RANGE");
-      if (item.status === "possible" && ((item.start - start) % CELL || (item.end - start) % CELL)) fail("POSSIBLE_NOT_ON_GRID");
       return item;
     }).sort((a, b) => a.start - b.start || a.end - b.end);
 
-    // 重複預約會讓忙碌時段重疊，合併即可；不同狀態重疊則是矛盾，整份失效。
+    // 重疊或相連的預約合併成一段。
     const slots = [];
     for (const item of items) {
       const last = slots[slots.length - 1];
-      if (last && item.start < last.end && item.status !== last.status) fail("SLOT_CONFLICT");
-      if (last && item.start <= last.end && item.status === last.status) last.end = Math.max(last.end, item.end);
+      if (last && item.start <= last.end) last.end = Math.max(last.end, item.end);
       else slots.push(item);
     }
     return { updatedAt, range: { start, end }, slots };

@@ -1,0 +1,59 @@
+#   2. 設定倉庫變數 ROOM_PAGE_URL（頁面網址，以 / 結尾）。
+#   3. 設定倉庫變數 ROOM_PAGES_ENABLED 為 true。改回 false 就停止更新，頁面會在 45 分鐘內變成無法確認。
+name: 會議室預約時段頁（候選）
+
+on:
+  repository_dispatch:
+    types: [room-busy-v2]
+
+# 預設沒有任何權限，各工作再個別開啟。
+permissions: {}
+
+# 建置與部署視為一體，一次只跑一個，避免兩次部署交錯。
+# 等待中的舊執行會被較新的取代；正在部署的不中斷。
+concurrency:
+  group: room-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: vars.ROOM_PAGES_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # 事件內容只由程式從事件檔讀取。不可在 run、env、name、if 引用事件內容，也不可印出整個 github 物件。
+      - name: 驗證並建立網站
+        env:
+          ROOM_PAGE_URL: ${{ vars.ROOM_PAGE_URL }}
+          ROOM_OUT_DIR: ${{ runner.temp }}/site
+        run: node build/build.mjs
+
+      # 產生 Pages 需要的封存檔。檔名與 artifact 名稱不可更改。
+      - name: 封裝網站
+        run: tar --dereference --hard-dereference --directory "$RUNNER_TEMP/site" -cf "$RUNNER_TEMP/artifact.tar" .
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  # 部署工作不取出程式碼，也拿不到 contents 權限。
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
